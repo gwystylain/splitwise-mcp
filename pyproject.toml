@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+# Lets a bare `pytest` (as in CI) import splitwise_mcp from the repo root.
+pythonpath = ["."]
+testpaths = ["tests"]
