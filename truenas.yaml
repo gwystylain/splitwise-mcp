@@ -1,0 +1,46 @@
+# TrueNAS SCALE Custom App YAML for the Splitwise MCP server.
+#
+# How to use:
+#   1. In the TrueNAS UI: Apps → Discover Apps → "Custom App" → Install via YAML
+#   2. Paste the contents of this file into the YAML field.
+#   3. Replace every REPLACE_ME_* placeholder below with a real value.
+#   4. Create the host directory under volumes first (default
+#      /mnt/HDDs/Applications/splitwise-mcp/data) or change the path.
+#   5. If the GHCR image is private, add a registry credential in TrueNAS
+#      (Apps → Settings → Manage Container Images) or make the package public.
+#
+# Generate MCP_AUTH_TOKEN with:
+#   python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+#
+# After the first start, open http://<truenas>:6080/ (password VNC_PASSWORD)
+# and sign in to Splitwise in the Chromium window. The login is kept in the
+# data directory, so this is a one-time step.
+
+services:
+  splitwise-mcp:
+    image: ghcr.io/gwystylain/splitwise-mcp:latest
+    # Re-resolve :latest on every start so a restart picks up new builds.
+    pull_policy: always
+    container_name: splitwise-mcp
+    restart: unless-stopped
+    # Chromium needs more shared memory than Docker's 64 MB default.
+    shm_size: 1gb
+    environment:
+      # Clients must send "Authorization: Bearer <token>".
+      MCP_AUTH_TOKEN: REPLACE_ME_MCP_AUTH_TOKEN
+      # Password for the noVNC browser view (x11vnc uses only the first 8 characters).
+      VNC_PASSWORD: REPLACE_ME_VNC_PASSWORD
+      # Shown in "not signed in" errors so you know where to go.
+      NOVNC_URL: http://REPLACE_ME_TRUENAS_HOST:6080/
+    ports:
+      - "8770:8000"   # MCP endpoint: http://<truenas>:8770/mcp
+      - "6080:6080"   # noVNC: http://<truenas>:6080/
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    volumes:
+      # Chromium profile with your Splitwise login. Must exist before install.
+      - /mnt/HDDs/Applications/splitwise-mcp/data:/data

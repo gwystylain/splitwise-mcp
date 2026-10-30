@@ -1,0 +1,23 @@
+# Local build and run (e.g. Docker Desktop). For TrueNAS use truenas.yaml.
+#
+# Secrets come from a .env file in this folder (gitignored):
+#   MCP_AUTH_TOKEN=...   VNC_PASSWORD=...
+# Then: docker compose up -d --build
+services:
+  splitwise-mcp:
+    build: .
+    container_name: splitwise-mcp
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
+      VNC_PASSWORD: ${VNC_PASSWORD:-}
+      NOVNC_URL: http://localhost:6080/
+    ports:
+      - "8770:8000"   # MCP endpoint: http://localhost:8770/mcp
+      - "6080:6080"   # noVNC: http://localhost:6080/ (sign in to Splitwise here)
+    volumes:
+      - splitwise_mcp_data:/data
+
+volumes:
+  splitwise_mcp_data:
