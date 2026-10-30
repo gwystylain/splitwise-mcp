@@ -96,6 +96,21 @@ async def _group_member_ids(group_id: int) -> list[int]:
     return [m["id"] for m in group.get("members") or []]
 
 
+_DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _expense_date(value: str | None) -> str | None:
+    """Pin a bare YYYY-MM-DD to noon UTC.
+
+    Splitwise reads a bare date in a zone that shows it a day early for North
+    American users (2026-10-30 was stored as 2026-10-29T17:00Z). Noon UTC is
+    the same calendar day everywhere from UTC-11 to UTC+11.
+    """
+    if value and _DATE_ONLY.match(value.strip()):
+        return f"{value.strip()}T12:00:00Z"
+    return value
+
+
 def _optional_fields(**fields: Any) -> dict[str, Any]:
     return {k: v for k, v in fields.items() if v is not None}
 
@@ -272,7 +287,7 @@ async def create_expense(
         "description": description,
         "cost": str(total),
         "group_id": group_id,
-        **_optional_fields(currency_code=currency_code, date=date, category_id=category_id, details=details),
+        **_optional_fields(currency_code=currency_code, date=_expense_date(date), category_id=category_id, details=details),
         **users_params(users),
     }
     data = await sw.post("create_expense", body)
@@ -308,7 +323,7 @@ async def update_expense(
         description=description,
         group_id=group_id,
         currency_code=currency_code,
-        date=date,
+        date=_expense_date(date),
         category_id=category_id,
         details=details,
     )
@@ -372,7 +387,7 @@ async def record_payment(
         "payment": True,
         "cost": str(total),
         "group_id": group_id,
-        **_optional_fields(currency_code=currency_code, date=date, details=details),
+        **_optional_fields(currency_code=currency_code, date=_expense_date(date), details=details),
         **users_params(users),
     }
     data = await sw.post("create_expense", body)

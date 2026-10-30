@@ -155,3 +155,13 @@ def test_request_without_extension_fails_fast():
                 await bridge.request("GET", "get_current_user")
 
     asyncio.run(main())
+
+
+def test_bare_dates_are_pinned_to_noon_utc():
+    async def scenario(ext):
+        await server.create_expense(description="A", cost="5", group_id=10, date="2026-10-30")
+        await server.create_expense(description="B", cost="5", group_id=10, date="2026-10-30T19:00:00Z")
+
+    _, ext = run_with_extension(splitwise, scenario)
+    dates = [r["body"]["date"] for r in ext.requests if r["path"] == "create_expense"]
+    assert dates == ["2026-10-30T12:00:00Z", "2026-10-30T19:00:00Z"]
