@@ -13,6 +13,9 @@ services:
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
       VNC_PASSWORD: ${VNC_PASSWORD:-}
       NOVNC_URL: http://localhost:6080/
+      # Optional remote access with OAuth sign-in (see README).
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      MCP_LOGIN_PASSWORD: ${MCP_LOGIN_PASSWORD:-}
     ports:
       - "8770:8000"   # MCP endpoint: http://localhost:8770/mcp
       - "6080:6080"   # noVNC: http://localhost:6080/ (sign in to Splitwise here)

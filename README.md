@@ -77,6 +77,41 @@ Claude Desktop (`claude_desktop_config.json`), through `mcp-remote`:
 }
 ```
 
+## Remote access (claude.ai on web, desktop and mobile)
+
+claude.ai reaches MCP servers from Anthropic's cloud, so the server needs a
+public HTTPS address, and it signs in with OAuth instead of a fixed token.
+Setting `PUBLIC_URL` turns on a built-in OAuth server whose only sign-in is
+a page asking for `MCP_LOGIN_PASSWORD`. `MCP_AUTH_TOKEN` keeps working for
+LAN clients.
+
+1. Add a reverse proxy host for port 8770 only. Never proxy port 6080
+   (noVNC). With Nginx Proxy Manager:
+   - **Details:** domain `splitwise.example.com`, scheme `http`, forward
+     host `<truenas IP>`, port `8770`. Turn on Block Common Exploits. Leave
+     Cache Assets off.
+   - **SSL:** Let's Encrypt certificate, Force SSL, HTTP/2, HSTS.
+   - **Advanced:** paste the block below. It keeps the long-lived MCP
+     response streams from being buffered or cut off.
+     ```nginx
+     proxy_buffering off;
+     proxy_cache off;
+     proxy_read_timeout 1h;
+     proxy_send_timeout 1h;
+     ```
+2. Set `PUBLIC_URL=https://splitwise.example.com` (no trailing slash) and a
+   long `MCP_LOGIN_PASSWORD` on the app, and restart it.
+3. Check `https://splitwise.example.com/.well-known/oauth-authorization-server`
+   returns JSON.
+4. In claude.ai: Settings → Connectors → Add custom connector → URL
+   `https://splitwise.example.com/mcp`. Leave the OAuth client ID and secret
+   empty. Click Connect, enter the password on the sign-in page, and the
+   connector is ready in every Claude app on your account.
+
+Signed-in apps stay connected across restarts. Their registrations and token
+hashes are kept in `/data/oauth.json`. To sign every app out, stop the app,
+delete that file, and start it again.
+
 ## Run locally
 
 ```bash
@@ -102,6 +137,8 @@ pytest -q
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `MCP_AUTH_TOKEN` | empty (no auth) | Bearer token required on `/mcp` |
+| `PUBLIC_URL` | empty (LAN only) | Public HTTPS address; turns on OAuth sign-in |
+| `MCP_LOGIN_PASSWORD` | empty | Sign-in page password. Required when `PUBLIC_URL` is set |
 | `VNC_PASSWORD` | empty (no password) | noVNC password. x11vnc uses only the first 8 characters |
 | `NOVNC_URL` | empty | Shown in "not signed in" errors |
 | `MCP_PORT` | `8000` | MCP port inside the container |
@@ -111,7 +148,12 @@ pytest -q
 ## Security notes
 
 - Anyone who can reach port 8770 with the token, or port 6080 with the VNC
-  password, can act as you on Splitwise. Keep both on your LAN or VPN.
+  password, can act as you on Splitwise. Only expose port 8770, and only
+  through HTTPS with `PUBLIC_URL` and a strong `MCP_LOGIN_PASSWORD` set.
+- The sign-in page locks out an IP after 5 wrong passwords, and all
+  sign-ins after 20, for 15 minutes.
+- OAuth access tokens last 24 hours and refresh tokens 180 days. Refresh
+  tokens rotate each time they're used.
 - The extension's WebSocket listens on `127.0.0.1` inside the container only.
 - Chromium runs with `--no-sandbox` as an unprivileged user (uid 568). This is
   the usual setup for Chromium in a container, and the browser only ever
@@ -121,7 +163,7 @@ pytest -q
 
 ```
 extension/         MV3 extension: WebSocket client + in-tab fetch
-splitwise_mcp/     MCP server (bridge, client, split math, tools)
+splitwise_mcp/     MCP server (bridge, client, split math, tools, OAuth sign-in)
 docker/            entrypoint, supervisord config, Chromium/VNC launchers
 tests/             pytest suite (fake extension over the real bridge)
 truenas.yaml       TrueNAS Custom App definition

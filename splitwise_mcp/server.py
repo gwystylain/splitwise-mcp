@@ -10,9 +10,11 @@ import os
 import re
 from collections import defaultdict
 from decimal import Decimal
+from pathlib import Path
 from typing import Annotated, Any
 
 import uvicorn
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
@@ -20,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from . import __version__
 from . import formatting as fmt
+from .auth import PasswordOAuthProvider
 from .bridge import Bridge
 from .client import NotLoggedInError, SplitwiseClient
 from .splits import Share, equal_split, parse_amount, users_params, validate_shares
@@ -36,8 +39,32 @@ LOGIN_HINT = (
     else "Open the container's noVNC page (port 6080) and sign in at secure.splitwise.com."
 )
 
+# Public HTTPS address (e.g. behind a reverse proxy). Setting it turns on the
+# OAuth sign-in that claude.ai connectors need; see auth.py.
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
+MCP_LOGIN_PASSWORD = os.environ.get("MCP_LOGIN_PASSWORD", "")
+DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+
 bridge = Bridge(timeout=float(os.environ.get("BRIDGE_TIMEOUT", "45")))
 sw = SplitwiseClient(bridge, login_hint=LOGIN_HINT)
+
+oauth: PasswordOAuthProvider | None = None
+auth_options: dict[str, Any] = {}
+if PUBLIC_URL:
+    if not MCP_LOGIN_PASSWORD:
+        raise SystemExit("PUBLIC_URL is set, so MCP_LOGIN_PASSWORD must be set too (it protects the sign-in page)")
+    oauth = PasswordOAuthProvider(DATA_DIR / "oauth.json", MCP_LOGIN_PASSWORD, PUBLIC_URL, MCP_AUTH_TOKEN)
+    auth_options = {
+        "auth_server_provider": oauth,
+        "auth": AuthSettings(
+            issuer_url=PUBLIC_URL,
+            resource_server_url=f"{PUBLIC_URL}/mcp",
+            # The static LAN token isn't bound to a resource, so don't require one.
+            validate_token_resource=False,
+            client_registration_options=ClientRegistrationOptions(enabled=True),
+            revocation_options=RevocationOptions(enabled=True),
+        ),
+    }
 
 mcp = MCPServer(
     "splitwise",
@@ -48,7 +75,10 @@ mcp = MCPServer(
         "list_friends before creating expenses. Amounts are decimal strings in the expense's currency. "
         "Balances are from the user's point of view: positive means someone owes the user."
     ),
+    **auth_options,
 )
+if oauth:
+    mcp.custom_route("/login", methods=["GET", "POST"])(oauth.login_page)
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True)
@@ -516,7 +546,9 @@ async def _send_json(send: Any, status: int, body: dict[str, Any], headers: list
 def build_app() -> AuthAndHealth:
     # host="0.0.0.0" leaves DNS-rebinding protection off: clients reach this
     # by the NAS's LAN name/IP, which the loopback-only default would reject.
-    return AuthAndHealth(mcp.streamable_http_app(host="0.0.0.0"), MCP_AUTH_TOKEN)
+    # With OAuth on, the SDK checks bearer tokens itself (OAuth or the static
+    # token), so the wrapper only serves /health.
+    return AuthAndHealth(mcp.streamable_http_app(host="0.0.0.0"), "" if oauth else MCP_AUTH_TOKEN)
 
 
 async def main() -> None:
@@ -524,12 +556,23 @@ async def main() -> None:
         level=os.environ.get("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    if not MCP_AUTH_TOKEN:
+    if not MCP_AUTH_TOKEN and not oauth:
         log.warning("MCP_AUTH_TOKEN is not set: anyone who can reach port %d can use your Splitwise", MCP_PORT)
 
-    config = uvicorn.Config(build_app(), host="0.0.0.0", port=MCP_PORT, log_level="warning")
+    # proxy_headers + forwarded_allow_ips: take the client IP from the reverse
+    # proxy's X-Forwarded-For, so sign-in lockouts apply per real client.
+    config = uvicorn.Config(
+        build_app(),
+        host="0.0.0.0",
+        port=MCP_PORT,
+        log_level="warning",
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )
     async with bridge.serve():
         log.info("MCP endpoint at http://0.0.0.0:%d/mcp", MCP_PORT)
+        if oauth:
+            log.info("OAuth sign-in enabled for %s/mcp", PUBLIC_URL)
         await uvicorn.Server(config).serve()
 
 

@@ -32,6 +32,14 @@ services:
       VNC_PASSWORD: REPLACE_ME_VNC_PASSWORD
       # Shown in "not signed in" errors so you know where to go.
       NOVNC_URL: http://REPLACE_ME_TRUENAS_HOST:6080/
+      # Remote access (claude.ai connectors): the public HTTPS address your
+      # reverse proxy serves this on, with no trailing slash. Setting it turns
+      # on OAuth sign-in; MCP_AUTH_TOKEN keeps working on the LAN. Remove both
+      # lines to stay LAN-only.
+      PUBLIC_URL: https://REPLACE_ME_PUBLIC_HOSTNAME
+      # The password typed on the sign-in page when you connect a new app.
+      # Use a long one: this page is reachable from the internet.
+      MCP_LOGIN_PASSWORD: REPLACE_ME_LOGIN_PASSWORD
     ports:
       - "8770:8000"   # MCP endpoint: http://<truenas>:8770/mcp
       - "6080:6080"   # noVNC: http://<truenas>:6080/
@@ -42,5 +50,6 @@ services:
       retries: 3
       start_period: 20s
     volumes:
-      # Chromium profile with your Splitwise login. Must exist before install.
+      # Chromium profile with your Splitwise login, plus oauth.json (connected
+      # apps and their tokens). Must exist before install.
       - /mnt/HDDs/Applications/splitwise-mcp/data:/data
