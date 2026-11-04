@@ -158,6 +158,7 @@ class EtransferWatcher:
         lookback_days: float = 0,
         aliases: dict[str, int] | None = None,
         currency: str = "CAD",
+        group_id: int | None = None,
     ):
         self.sw = sw
         self.state_path = state_path
@@ -170,6 +171,8 @@ class EtransferWatcher:
         self.delay = timedelta(seconds=delay_seconds)
         self.aliases = aliases or {}
         self.currency = currency
+        # When set, every payment goes in this group and only its members match.
+        self.group_id = group_id
         self.last_check: datetime | None = None
         self.last_error: str | None = None
         self.state = self._load(lookback_days)
@@ -262,6 +265,10 @@ class EtransferWatcher:
 
         me = (await self.sw.get("get_current_user"))["user"]["id"]
         friends = (await self.sw.get("get_friends"))["friends"]
+        if self.group_id is not None:
+            group = (await self.sw.get(f"get_group/{self.group_id}"))["group"]
+            members = {m["id"] for m in group.get("members") or []}
+            friends = [f for f in friends if f["id"] in members]
         outcomes = []
         for deposit in sorted(due, key=lambda d: d.received_at):
             outcome = await self._handle(deposit, me, friends)
@@ -279,7 +286,8 @@ class EtransferWatcher:
         }
         friend = match_friend(deposit.sender, friends, self.aliases)
         if friend is None:
-            outcome["outcome"] = "skipped: no single Splitwise friend matches this name (add an alias)"
+            where = f"group {self.group_id}" if self.group_id is not None else "your friends"
+            outcome["outcome"] = f"skipped: no single person in {where} matches this name (add an alias)"
             return outcome
         outcome["friend"] = {"id": friend["id"], "name": full_name(friend)}
 
@@ -291,7 +299,7 @@ class EtransferWatcher:
             outcome["expense_id"] = existing["id"]
             return outcome
 
-        group_id = choose_group(friend, deposit.amount, self.currency)
+        group_id = self.group_id if self.group_id is not None else choose_group(friend, deposit.amount, self.currency)
         body = {
             "description": "Payment",
             "payment": True,
@@ -329,4 +337,5 @@ def watcher_from_env(sw: SplitwiseClient, data_dir: Path) -> EtransferWatcher | 
         lookback_days=float(os.environ.get("ETRANSFER_LOOKBACK_DAYS", "0")),
         aliases=aliases,
         currency=os.environ.get("ETRANSFER_CURRENCY", "CAD"),
+        group_id=int(group) if (group := os.environ.get("ETRANSFER_GROUP_ID", "").strip()) else None,
     )

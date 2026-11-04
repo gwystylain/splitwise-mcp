@@ -83,6 +83,8 @@ class FakeSplitwise:
         if path == "get_expenses":
             assert query["friend_id"] == JANE["id"]
             return {"expenses": self.expenses}
+        if path == "get_group/99":
+            return {"group": {"id": 99, "members": [{"id": ME}, {"id": JANE["id"]}]}}
         raise AssertionError(path)
 
     async def post(self, path, body=None):
@@ -152,3 +154,20 @@ def test_waits_for_delay_and_ignores_old_mail(tmp_path):
     assert [o["sender"] for o in outcomes] == ["Somebody Else"]
     assert outcomes[0]["outcome"].startswith("skipped")
     assert sw.posts == []
+
+
+def test_fixed_group_and_aliases(tmp_path):
+    received = datetime.now(timezone.utc) - timedelta(hours=2)
+    sw = FakeSplitwise()
+    w = EtransferWatcher(sw, tmp_path / "etransfers.json", "me@gmail.com", "pw", group_id=99,
+                         aliases={"Jane Marie Doe": JANE["id"], "JOHN PAUL SMITH": JOHN["id"]})
+    w.state["since"] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    w._fetch_headers = lambda: [
+        notification(sender="JANE MARIE DOE", amount="20.00", when=received, msg_id="<l>"),
+        # John has an alias but isn't in group 99, so he can't match.
+        notification(sender="JOHN PAUL SMITH", amount="5.00", when=received, msg_id="<m>"),
+    ]
+    outcomes = {o["sender"]: o for o in asyncio.run(w.check_once())}
+    assert outcomes["JANE MARIE DOE"]["outcome"] == "recorded"
+    assert outcomes["JOHN PAUL SMITH"]["outcome"].startswith("skipped: no single person in group 99")
+    assert [p["group_id"] for p in sw.posts] == [99]

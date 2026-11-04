@@ -137,7 +137,8 @@ marked read or moved. Each email waits `ETRANSFER_DELAY_MINUTES` (default
    changes.
 4. **Otherwise record the payment.** It goes in the group whose balance it
    settles exactly, or else the only group they owe you in, or else no
-   group.
+   group. Set `ETRANSFER_GROUP_ID` to always use one group; then only that
+   group's members can match.
 
 It only acts on emails that arrive after the first time it runs, so turning
 it on doesn't sweep up past transfers. Set `ETRANSFER_LOOKBACK_DAYS` before
@@ -183,6 +184,7 @@ pytest -q
 | `ETRANSFER_DELAY_MINUTES` | `30` | Wait before recording, so the sender can record it first |
 | `ETRANSFER_POLL_MINUTES` | `5` | How often to check mail |
 | `ETRANSFER_ALIASES` | empty | JSON map from sender name to Splitwise user ID |
+| `ETRANSFER_GROUP_ID` | empty (pick per transfer) | Record every payment in this group; only its members can match |
 | `ETRANSFER_LOOKBACK_DAYS` | `0` | On the first run, also act on emails from this many days back |
 | `ETRANSFER_IMAP_HOST` / `ETRANSFER_IMAP_FOLDER` | `imap.gmail.com` / `[Gmail]/All Mail` | For other mail providers |
 | `VNC_PASSWORD` | empty (no password) | noVNC password. x11vnc uses only the first 8 characters |

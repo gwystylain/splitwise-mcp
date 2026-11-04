@@ -49,6 +49,10 @@ services:
       # Minutes to wait after the email before recording, so the sender can
       # record it themselves first.
       ETRANSFER_DELAY_MINUTES: "30"
+      # Optional: always record in this group (only its members can match),
+      # and map e-Transfer sender names to Splitwise user IDs.
+      # ETRANSFER_GROUP_ID: "REPLACE_ME_GROUP_ID"
+      # ETRANSFER_ALIASES: '{"SENDER NAME ON E-TRANSFER": REPLACE_ME_USER_ID}'
     ports:
       - "8770:8000"   # MCP endpoint: http://<truenas>:8770/mcp
       - "6080:6080"   # noVNC: http://<truenas>:6080/
