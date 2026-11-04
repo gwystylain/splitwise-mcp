@@ -25,6 +25,7 @@ from . import formatting as fmt
 from .auth import PasswordOAuthProvider
 from .bridge import Bridge
 from .client import NotLoggedInError, SplitwiseClient
+from .etransfer import watcher_from_env
 from .splits import Share, equal_split, parse_amount, users_params, validate_shares
 
 log = logging.getLogger("splitwise_mcp")
@@ -47,6 +48,8 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 
 bridge = Bridge(timeout=float(os.environ.get("BRIDGE_TIMEOUT", "45")))
 sw = SplitwiseClient(bridge, login_hint=LOGIN_HINT)
+# Optional: record Interac e-Transfer deposits as payments (see etransfer.py).
+etransfers = watcher_from_env(sw, DATA_DIR)
 
 oauth: PasswordOAuthProvider | None = None
 auth_options: dict[str, Any] = {}
@@ -491,6 +494,25 @@ async def add_friend(email: str, first_name: str | None = None, last_name: str |
     return fmt.friend(data["friend"])
 
 
+@mcp.tool(annotations=READ)
+async def recent_etransfers(
+    limit: Annotated[int, Field(ge=1, le=200)] = 20,
+) -> dict[str, Any]:
+    """Interac e-Transfers the server saw in email, and whether each was recorded in
+    Splitwise, already recorded by the sender, or skipped (and why)."""
+    if etransfers is None:
+        return {"enabled": False, "help": "Set ETRANSFER_IMAP_USER and ETRANSFER_IMAP_PASSWORD to turn this on."}
+    return {
+        "enabled": True,
+        "mailbox": etransfers.imap_user,
+        "watching_since": etransfers.since.isoformat(),
+        "last_check": etransfers.last_check.isoformat() if etransfers.last_check else None,
+        "last_error": etransfers.last_error,
+        "wait_before_recording_minutes": etransfers.delay.total_seconds() / 60,
+        "transfers": etransfers.recent(limit),
+    }
+
+
 _GET_PATH = re.compile(r"^get_[a-z_]+(/\d+)?$")
 
 
@@ -573,7 +595,12 @@ async def main() -> None:
         log.info("MCP endpoint at http://0.0.0.0:%d/mcp", MCP_PORT)
         if oauth:
             log.info("OAuth sign-in enabled for %s/mcp", PUBLIC_URL)
-        await uvicorn.Server(config).serve()
+        watcher = asyncio.create_task(etransfers.run()) if etransfers else None
+        try:
+            await uvicorn.Server(config).serve()
+        finally:
+            if watcher:
+                watcher.cancel()
 
 
 def run() -> None:

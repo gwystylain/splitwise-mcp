@@ -40,6 +40,15 @@ services:
       # The password typed on the sign-in page when you connect a new app.
       # Use a long one: this page is reachable from the internet.
       MCP_LOGIN_PASSWORD: REPLACE_ME_LOGIN_PASSWORD
+      # Optional: record Interac e-Transfer auto-deposits as Splitwise payments
+      # (unless the sender already did). Reads Gmail over IMAP, read-only.
+      # The password is a Gmail app password, not your Google password.
+      # Remove these lines to turn it off.
+      ETRANSFER_IMAP_USER: REPLACE_ME_GMAIL_ADDRESS
+      ETRANSFER_IMAP_PASSWORD: REPLACE_ME_GMAIL_APP_PASSWORD
+      # Minutes to wait after the email before recording, so the sender can
+      # record it themselves first.
+      ETRANSFER_DELAY_MINUTES: "30"
     ports:
       - "8770:8000"   # MCP endpoint: http://<truenas>:8770/mcp
       - "6080:6080"   # noVNC: http://<truenas>:6080/

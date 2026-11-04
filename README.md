@@ -112,6 +112,46 @@ Signed-in apps stay connected across restarts. Their registrations and token
 hashes are kept in `/data/oauth.json`. To sign every app out, stop the app,
 delete that file, and start it again.
 
+## Auto-record Interac e-Transfers
+
+When an Interac e-Transfer is auto-deposited into your account, the server
+can record it in Splitwise as a payment to you, unless the sender already
+recorded it.
+
+Every 5 minutes it reads your Gmail over IMAP and looks for emails like
+"You've received $363.88 from Jane Marie Doe and it has been
+automatically deposited". It opens the mailbox read-only, so nothing is
+marked read or moved. Each email waits `ETRANSFER_DELAY_MINUTES` (default
+30) so the sender has time to record the payment first. Then:
+
+1. **Check it's really from Interac.** The email must come from
+   `notify@payments.interac.ca` and pass Gmail's DMARC check. A spoofed
+   "you've received" email could otherwise wipe someone's debt.
+2. **Match the sender to a friend.** Every word of the friend's Splitwise
+   name must appear in the sender's name, so "Jane Doe" matches "Jane
+   Marie Doe". If no friend or more than one friend matches, the email
+   is skipped. For names that don't match, set `ETRANSFER_ALIASES`, e.g.
+   `{"J Doe": 1234567}`.
+3. **Skip it if already recorded.** If that friend has a payment to you for
+   the same amount dated within the 3 days before the email, nothing
+   changes.
+4. **Otherwise record the payment.** It goes in the group whose balance it
+   settles exactly, or else the only group they owe you in, or else no
+   group.
+
+It only acts on emails that arrive after the first time it runs, so turning
+it on doesn't sweep up past transfers. Set `ETRANSFER_LOOKBACK_DAYS` before
+the first run to include some. Ask Claude to run the `recent_etransfers`
+tool to see what it recorded, skipped and why. Processed emails are
+remembered in `/data/etransfers.json`.
+
+Setup (Gmail):
+
+1. Turn on 2-Step Verification for your Google account, then create an app
+   password at https://myaccount.google.com/apppasswords.
+2. Set `ETRANSFER_IMAP_USER` (your Gmail address) and
+   `ETRANSFER_IMAP_PASSWORD` (the app password) on the app, then restart.
+
 ## Run locally
 
 ```bash
@@ -139,6 +179,12 @@ pytest -q
 | `MCP_AUTH_TOKEN` | empty (no auth) | Bearer token required on `/mcp` |
 | `PUBLIC_URL` | empty (LAN only) | Public HTTPS address; turns on OAuth sign-in |
 | `MCP_LOGIN_PASSWORD` | empty | Sign-in page password. Required when `PUBLIC_URL` is set |
+| `ETRANSFER_IMAP_USER` / `ETRANSFER_IMAP_PASSWORD` | empty (off) | Mailbox to watch for Interac auto-deposits; a Gmail app password |
+| `ETRANSFER_DELAY_MINUTES` | `30` | Wait before recording, so the sender can record it first |
+| `ETRANSFER_POLL_MINUTES` | `5` | How often to check mail |
+| `ETRANSFER_ALIASES` | empty | JSON map from sender name to Splitwise user ID |
+| `ETRANSFER_LOOKBACK_DAYS` | `0` | On the first run, also act on emails from this many days back |
+| `ETRANSFER_IMAP_HOST` / `ETRANSFER_IMAP_FOLDER` | `imap.gmail.com` / `[Gmail]/All Mail` | For other mail providers |
 | `VNC_PASSWORD` | empty (no password) | noVNC password. x11vnc uses only the first 8 characters |
 | `NOVNC_URL` | empty | Shown in "not signed in" errors |
 | `MCP_PORT` | `8000` | MCP port inside the container |
@@ -163,7 +209,8 @@ pytest -q
 
 ```
 extension/         MV3 extension: WebSocket client + in-tab fetch
-splitwise_mcp/     MCP server (bridge, client, split math, tools, OAuth sign-in)
+splitwise_mcp/     MCP server (bridge, client, split math, tools, OAuth sign-in,
+                   e-Transfer watcher)
 docker/            entrypoint, supervisord config, Chromium/VNC launchers
 tests/             pytest suite (fake extension over the real bridge)
 truenas.yaml       TrueNAS Custom App definition
