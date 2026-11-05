@@ -11,7 +11,7 @@ import re
 from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import uvicorn
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
@@ -86,6 +86,8 @@ if oauth:
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True)
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True)
+
+RepeatInterval = Literal["never", "weekly", "fortnightly", "monthly", "yearly"]
 
 
 class ShareInput(BaseModel):
@@ -304,6 +306,10 @@ async def create_expense(
     date: Annotated[str | None, Field(description="When it happened, ISO 8601; defaults to now")] = None,
     category_id: Annotated[int | None, Field(description="Subcategory ID from list_categories")] = None,
     details: Annotated[str | None, Field(description="Notes")] = None,
+    repeat_interval: Annotated[
+        RepeatInterval | None,
+        Field(description="Have Splitwise add this expense again on this schedule, counted from date"),
+    ] = None,
 ) -> dict[str, Any]:
     """Add an expense. By default you paid and it's split equally across the group."""
     total = _amount(cost)
@@ -320,7 +326,13 @@ async def create_expense(
         "description": description,
         "cost": str(total),
         "group_id": group_id,
-        **_optional_fields(currency_code=currency_code, date=_expense_date(date), category_id=category_id, details=details),
+        **_optional_fields(
+            currency_code=currency_code,
+            date=_expense_date(date),
+            category_id=category_id,
+            details=details,
+            repeat_interval=repeat_interval,
+        ),
         **users_params(users),
     }
     data = await sw.post("create_expense", body)
@@ -346,6 +358,7 @@ async def update_expense(
     date: Annotated[str | None, Field(description="ISO 8601")] = None,
     category_id: int | None = None,
     details: str | None = None,
+    repeat_interval: Annotated[RepeatInterval | None, Field(description="New repeat schedule; 'never' stops it")] = None,
 ) -> dict[str, Any]:
     """Change an expense. Only the fields you pass change.
 
@@ -359,6 +372,7 @@ async def update_expense(
         date=_expense_date(date),
         category_id=category_id,
         details=details,
+        repeat_interval=repeat_interval,
     )
 
     if any(v is not None for v in (cost, paid_by, split_between, shares)):

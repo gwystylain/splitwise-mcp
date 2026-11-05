@@ -113,6 +113,7 @@ def expense(e: dict[str, Any]) -> dict[str, Any]:
     }
     if e.get("repeats"):
         out["repeat_interval"] = e.get("repeat_interval")
+        out["next_repeat"] = e.get("next_repeat")
     if e.get("deleted_at"):
         out["deleted_at"] = e.get("deleted_at")
     return out

@@ -46,6 +46,13 @@ def test_health_auth_and_mcp_session():
                 result = await client.call_tool("list_groups", {})
                 assert result.is_error
                 assert "not connected" in result.content[0].text
+
+                # A bad schedule is refused by the tool's schema, before any Splitwise call.
+                bad_repeat = await client.call_tool(
+                    "create_expense", {"description": "x", "cost": "1", "group_id": 1, "repeat_interval": "daily"}
+                )
+                assert bad_repeat.is_error
+                assert "repeat_interval" in bad_repeat.content[0].text
         finally:
             uv.should_exit = True
             await task

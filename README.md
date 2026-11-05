@@ -37,6 +37,11 @@ password and session cookie never leave the browser.
 Splits are calculated in cents. Leftover cents go to the first people in the
 split, so the shares always add up to the cost.
 
+To make an expense repeat, pass `repeat_interval` (`weekly`, `fortnightly`,
+`monthly` or `yearly`) to `create_expense` or `update_expense`. Splitwise keeps
+the schedule on its own side, so nothing here needs to be running when a copy
+is due. Set `repeat_interval` to `never` to stop it.
+
 ## Deploy on TrueNAS SCALE
 
 1. Push this repo to GitHub (`gwystylain/splitwise-mcp`). The workflow in

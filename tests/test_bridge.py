@@ -165,3 +165,51 @@ def test_bare_dates_are_pinned_to_noon_utc():
     _, ext = run_with_extension(splitwise, scenario)
     dates = [r["body"]["date"] for r in ext.requests if r["path"] == "create_expense"]
     assert dates == ["2026-10-30T12:00:00Z", "2026-10-30T19:00:00Z"]
+
+
+def repeating_splitwise(msg):
+    """Answers expense writes the way Splitwise reports a repeat schedule."""
+    if msg["path"] in ("create_expense", "update_expense/99"):
+        interval = msg["body"].get("repeat_interval", "never")
+        repeats = interval != "never"
+        expense = {
+            "id": 99,
+            "repeats": repeats,
+            "repeat_interval": interval,
+            "next_repeat": "2026-12-06T12:00:00Z" if repeats else None,
+        }
+        return 200, {"expenses": [expense], "errors": {}}
+    return splitwise(msg)
+
+
+def test_create_expense_can_repeat():
+    async def scenario(ext):
+        return await server.create_expense(
+            description="Music", cost="26.87", group_id=10, date="2026-11-06", repeat_interval="monthly"
+        )
+
+    result, ext = run_with_extension(repeating_splitwise, scenario)
+    assert ext.requests[-1]["body"]["repeat_interval"] == "monthly"
+    assert result["repeat_interval"] == "monthly"
+    assert result["next_repeat"] == "2026-12-06T12:00:00Z"
+
+
+def test_expense_without_repeat_stays_one_off():
+    async def scenario(ext):
+        return await server.create_expense(description="Lunch", cost="10", group_id=10)
+
+    result, ext = run_with_extension(repeating_splitwise, scenario)
+    assert "repeat_interval" not in ext.requests[-1]["body"]
+    assert "repeat_interval" not in result
+    assert "next_repeat" not in result
+
+
+def test_update_expense_changes_repeat_without_resplitting():
+    async def scenario(ext):
+        return await server.update_expense(99, repeat_interval="never")
+
+    result, ext = run_with_extension(repeating_splitwise, scenario)
+    # One write and no lookup of the current split: the shares stay as they are.
+    assert [r["path"] for r in ext.requests] == ["update_expense/99"]
+    assert ext.requests[0]["body"] == {"repeat_interval": "never"}
+    assert "repeat_interval" not in result
